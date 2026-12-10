@@ -1,15 +1,12 @@
 vnrobo_fleet_bridge:
   ros__parameters:
-    # Required
-    api_key: ""        # Set via CLI or environment variable
-    robot_id: ""       # Unique robot identifier
+    # Numeric ID from the Fleet Monitor detail URL. Leave empty to use VNROBO_ROBOT_ID.
+    # Set VNROBO_DEVICE_TOKEN in the process environment.
+    robot_id: ""
 
-    # Optional
     robot_name: ""     # Auto-detected from /robot_description if empty
     heartbeat_interval: 30
-    endpoint: "https://app.vnrobo.com/api/heartbeat"
 
-    # Topic names (override if your robot uses different names)
     topic_battery: "/battery_state"
     topic_diagnostics: "/diagnostics"
     topic_cmd_vel: "/cmd_vel"

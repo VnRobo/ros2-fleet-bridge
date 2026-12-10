@@ -1,61 +1,62 @@
-"""Thin HTTP client wrapping vnrobo-agent (or falling back to requests)."""
+"""Send authenticated robot heartbeats to VnRobo Fleet Monitor."""
 
-from typing import Any, Dict, Optional
 import json
 import logging
+import re
+from typing import Any
+
+import requests
 
 logger = logging.getLogger(__name__)
+FLEET_ORIGIN = "https://app.vnrobo.com"
 
 
 class VnRoboClient:
-    def __init__(self, api_key: str, robot_id: str, endpoint: str):
-        self._api_key = api_key
-        self._robot_id = robot_id
-        self._endpoint = endpoint
-        self._session = self._make_session()
+    def __init__(self, device_token: str, robot_id: str):
+        if not isinstance(robot_id, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", robot_id) or int(robot_id) > 2147483647:
+            raise ValueError("robot_id must be a positive integer from the robot detail URL")
+        if not isinstance(device_token, str) or not re.fullmatch(r"vnr_[A-Za-z0-9_-]{43}", device_token):
+            raise ValueError("Set VNROBO_DEVICE_TOKEN to the token from the robot's Device access panel")
 
-    def _make_session(self):
-        try:
-            import requests
-            s = requests.Session()
-            s.headers.update({
-                "Authorization": f"Bearer {self._api_key}",
-                "Content-Type": "application/json",
-            })
-            return s
-        except ImportError:
-            return None
+        self._endpoint = f"{FLEET_ORIGIN}/api/robots/{robot_id}/heartbeat"
+        self._session = requests.Session()
+        self._session.trust_env = False
+        self._session.headers["Authorization"] = f"Bearer {device_token}"
 
     def send(
         self,
         status: str = "online",
-        battery: Optional[float] = None,
-        location: Optional[Dict] = None,
-        metadata: Optional[Dict[str, Any]] = None,
+        battery: float | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> bool:
-        from datetime import datetime, timezone
-        payload: Dict[str, Any] = {
-            "robotId": self._robot_id,
-            "status": status,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }
-        if battery is not None:
-            payload["battery"] = battery
-        if location is not None:
-            payload["location"] = location
-        if metadata is not None:
-            payload["metadata"] = metadata
+        if status not in ("online", "offline", "error"):
+            raise ValueError("status must be online, offline, or error")
 
-        if self._session is None:
-            logger.error("requests not installed — pip install requests")
+        body: dict[str, Any] = {"status": status}
+        if battery is not None:
+            if type(battery) not in (int, float) or not 0 <= battery <= 100:
+                raise ValueError("battery must be a finite percentage between 0 and 100")
+            body["batteryLevel"] = round(battery)
+        if metadata is not None:
+            body["payload"] = json.dumps(metadata, allow_nan=False)
+
+        try:
+            response = self._session.post(
+                self._endpoint, json=body, timeout=10, allow_redirects=False
+            )
+        except requests.RequestException:
+            logger.warning("Heartbeat request failed")
+            return False
+
+        if response.status_code != 200:
+            logger.warning("Heartbeat rejected (HTTP %d)", response.status_code)
             return False
 
         try:
-            resp = self._session.post(self._endpoint, data=json.dumps(payload), timeout=10)
-            if resp.status_code < 300:
-                return True
-            logger.warning("VnRobo API %d: %s", resp.status_code, resp.text[:200])
-            return False
-        except Exception as exc:
-            logger.warning("VnRobo send failed: %s", exc)
-            return False
+            receipt = response.json()
+        except ValueError:
+            receipt = None
+        confirmed = isinstance(receipt, dict) and receipt.get("success") is True
+        if not confirmed:
+            logger.warning("Fleet Monitor did not confirm the heartbeat")
+        return confirmed
