@@ -1,20 +1,17 @@
 """Main ROS 2 node — subscribes to standard topics and sends telemetry to VnRobo."""
 
 import threading
-from typing import Optional
 
 import rclpy
-from rclpy.node import Node
-from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
-
-from sensor_msgs.msg import BatteryState
-from nav_msgs.msg import Odometry
 from diagnostic_msgs.msg import DiagnosticArray
 from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
 from vnrobo_fleet_bridge.vnrobo_client import VnRoboClient
-
 
 LATCHED_QOS = QoSProfile(
     depth=1,
@@ -81,11 +78,11 @@ class FleetBridgeNode(Node):
         self._interval = interval
 
         # Telemetry state (updated by topic callbacks, read by heartbeat timer)
-        self._battery_pct: Optional[float] = None
+        self._battery_pct: float | None = None
         self._status: str = "online"
-        self._location: Optional[dict] = None
+        self._location: dict | None = None
         self._moving: bool = False
-        self._last_cmd_vel_time: Optional[float] = None
+        self._last_cmd_vel_time: float | None = None
         self._lock = threading.Lock()
 
         # --- Subscriptions ---
@@ -181,12 +178,12 @@ class FleetBridgeNode(Node):
             else:
                 status = self._status
 
-            payload = dict(
-                status=status,
-                battery=self._battery_pct,
-                location=self._location,
-                metadata={"robot_name": self._robot_name, "framework": "ros2"},
-            )
+            payload = {
+                "status": status,
+                "battery": self._battery_pct,
+                "location": self._location,
+                "metadata": {"robot_name": self._robot_name, "framework": "ros2"},
+            }
 
         ok = self._client.send(**payload)
         if ok:
