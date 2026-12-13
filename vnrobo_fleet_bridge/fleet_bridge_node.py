@@ -10,7 +10,7 @@ from diagnostic_msgs.msg import DiagnosticArray
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
@@ -78,10 +78,10 @@ class FleetBridgeNode(Node):
         odom_topic = self.get_parameter("topic_odom").value
         desc_topic = self.get_parameter("topic_robot_description").value
 
-        self.create_subscription(BatteryState, bat_topic, self._on_battery, 10)
+        self.create_subscription(BatteryState, bat_topic, self._on_battery, qos_profile_sensor_data)
         self.create_subscription(DiagnosticArray, diag_topic, self._on_diagnostics, 10)
         self.create_subscription(Twist, vel_topic, self._on_cmd_vel, 10)
-        self.create_subscription(Odometry, odom_topic, self._on_odom, 10)
+        self.create_subscription(Odometry, odom_topic, self._on_odom, qos_profile_sensor_data)
         self.create_subscription(String, desc_topic, self._on_robot_description, LATCHED_QOS)
 
         # --- Heartbeat timer ---

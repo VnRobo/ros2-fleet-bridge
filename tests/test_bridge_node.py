@@ -34,6 +34,7 @@ def load_node():
         "rclpy": {},
         "rclpy.node": {"Node": FakeNode},
         "rclpy.qos": {
+            "qos_profile_sensor_data": object(),
             "QoSProfile": lambda **kwargs: kwargs,
             "ReliabilityPolicy": SimpleNamespace(RELIABLE=1),
             "DurabilityPolicy": SimpleNamespace(TRANSIENT_LOCAL=1),
@@ -72,6 +73,9 @@ class BridgeTests(unittest.TestCase):
             self.assertNotIn("api_key", node.parameters)
             self.assertEqual(os.environ["VNROBO_API_KEY"], "untouched")
         self.assertEqual(node.create_subscription.call_count, 5)
+        subscriptions = {call.args[1]: call.args[3] for call in node.create_subscription.call_args_list}
+        for topic in ("/battery_state", "/odom"):
+            self.assertIs(subscriptions[topic], module.qos_profile_sensor_data)
         node.create_timer.assert_called_once_with(30, node._send_heartbeat)
 
         node._on_robot_description(SimpleNamespace(data='<robot name="Test rover">'))
