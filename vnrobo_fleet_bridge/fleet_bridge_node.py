@@ -13,7 +13,6 @@ from std_msgs.msg import String
 
 from vnrobo_fleet_bridge.vnrobo_client import VnRoboClient
 
-
 LATCHED_QOS = QoSProfile(
     depth=1,
     reliability=ReliabilityPolicy.RELIABLE,
