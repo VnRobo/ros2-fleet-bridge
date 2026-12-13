@@ -1,40 +1,50 @@
-"""Thin HTTP client wrapping vnrobo-agent (or falling back to requests)."""
+"""Legacy HTTP transport for private receivers."""
 
-from typing import Any, Dict, Optional
 import json
 import logging
+from datetime import datetime, timezone
+from typing import Any
+
+try:
+    import requests
+except ImportError:
+    requests = None
 
 logger = logging.getLogger(__name__)
 
 
 class VnRoboClient:
-    def __init__(self, api_key: str, robot_id: str, endpoint: str):
-        self._api_key = api_key
+    def __init__(
+        self, api_key: str, robot_id: str, endpoint: str | None = None, *, base_url: str | None = None
+    ):
+        """Pass exactly one complete receiver URL. base_url is an alias for endpoint."""
+        if (endpoint is None) == (base_url is None):
+            raise ValueError("Specify exactly one of endpoint or base_url")
+        url = endpoint if endpoint is not None else base_url
+        if not url or not url.strip():
+            raise ValueError("Receiver URL is empty")
         self._robot_id = robot_id
-        self._endpoint = endpoint
-        self._session = self._make_session()
-
-    def _make_session(self):
-        try:
-            import requests
-            s = requests.Session()
-            s.headers.update({
-                "Authorization": f"Bearer {self._api_key}",
-                "Content-Type": "application/json",
-            })
-            return s
-        except ImportError:
-            return None
+        self._endpoint = url
+        if requests is None:
+            self._session = None
+            return
+        self._session = requests.Session()
+        self._session.headers.update({
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        })
 
     def send(
         self,
         status: str = "online",
-        battery: Optional[float] = None,
-        location: Optional[Dict] = None,
-        metadata: Optional[Dict[str, Any]] = None,
+        battery: float | None = None,
+        location: dict | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> bool:
-        from datetime import datetime, timezone
-        payload: Dict[str, Any] = {
+        if self._session is None:
+            logger.error("requests is required to send telemetry")
+            return False
+        payload: dict[str, Any] = {
             "robotId": self._robot_id,
             "status": status,
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -46,16 +56,12 @@ class VnRoboClient:
         if metadata is not None:
             payload["metadata"] = metadata
 
-        if self._session is None:
-            logger.error("requests not installed — pip install requests")
-            return False
-
         try:
             resp = self._session.post(self._endpoint, data=json.dumps(payload), timeout=10)
             if resp.status_code < 300:
                 return True
-            logger.warning("VnRobo API %d: %s", resp.status_code, resp.text[:200])
+            logger.warning("VnRobo API %d", resp.status_code)
             return False
-        except Exception as exc:
-            logger.warning("VnRobo send failed: %s", exc)
+        except (requests.RequestException, TypeError, ValueError, OverflowError) as exc:
+            logger.warning("VnRobo send failed: %s", type(exc).__name__)
             return False

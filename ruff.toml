@@ -1,0 +1,2 @@
+# ROS 2 Humble on Ubuntu 22.04 uses Python 3.10.
+target-version = "py310"
