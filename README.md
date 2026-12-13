@@ -4,12 +4,12 @@ A ROS 2 node that sends robot heartbeats to [VnRobo Fleet Monitor](https://app.v
 
 ## Install from source
 
-With ROS 2 and its build tools available, source your ROS 2 environment and build the package in a workspace.
+For a released example, use the [Fleet Python and ROS 2 guide](https://github.com/VnRobo/vnrobo-agent#4-run-the-examples-with-the-installed-wheel). To test this draft, check out the PR branch below. With ROS 2 and its build tools available, source your ROS 2 environment and build the package in a workspace.
 
 ```bash
 mkdir -p ~/ros2_ws/src
 cd ~/ros2_ws/src
-git clone https://github.com/VnRobo/ros2-fleet-bridge
+git clone --branch codex/device-token-heartbeat-20261210 https://github.com/VnRobo/ros2-fleet-bridge
 cd ~/ros2_ws
 rosdep install --from-paths src --ignore-src -r -y
 colcon build --packages-select vnrobo_fleet_bridge
@@ -60,6 +60,8 @@ ros2 run vnrobo_fleet_bridge fleet_bridge --ros-args \
 | `heartbeat_interval` | `30` | Positive interval in seconds. |
 
 ## Telemetry
+
+The battery and odometry subscribers use the ROS 2 sensor data profile. They accept both best-effort and reliable publishers. Test with a dedicated robot ID. A heartbeat updates the online state and can replace existing telemetry.
 
 | Parameter | Default topic | Data sent |
 |---|---|---|
