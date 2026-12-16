@@ -1,67 +1,62 @@
-"""Legacy HTTP transport for private receivers."""
+"""Send authenticated robot heartbeats to VnRobo Fleet Monitor."""
 
 import json
 import logging
-from datetime import datetime, timezone
+import re
 from typing import Any
 
-try:
-    import requests
-except ImportError:
-    requests = None
+import requests
 
 logger = logging.getLogger(__name__)
+FLEET_ORIGIN = "https://app.vnrobo.com"
 
 
 class VnRoboClient:
-    def __init__(
-        self, api_key: str, robot_id: str, endpoint: str | None = None, *, base_url: str | None = None
-    ):
-        """Pass exactly one complete receiver URL. base_url is an alias for endpoint."""
-        if (endpoint is None) == (base_url is None):
-            raise ValueError("Specify exactly one of endpoint or base_url")
-        url = endpoint if endpoint is not None else base_url
-        if not url or not url.strip():
-            raise ValueError("Receiver URL is empty")
-        self._robot_id = robot_id
-        self._endpoint = url
-        if requests is None:
-            self._session = None
-            return
+    def __init__(self, device_token: str, robot_id: str):
+        if not isinstance(robot_id, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", robot_id) or int(robot_id) > 2147483647:
+            raise ValueError("robot_id must be a positive integer from the robot detail URL")
+        if not isinstance(device_token, str) or not re.fullmatch(r"vnr_[A-Za-z0-9_-]{43}", device_token):
+            raise ValueError("Set VNROBO_DEVICE_TOKEN to the token from the robot's Device access panel")
+
+        self._endpoint = f"{FLEET_ORIGIN}/api/robots/{robot_id}/heartbeat"
         self._session = requests.Session()
-        self._session.headers.update({
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        })
+        self._session.trust_env = False
+        self._session.headers["Authorization"] = f"Bearer {device_token}"
 
     def send(
         self,
         status: str = "online",
         battery: float | None = None,
-        location: dict | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> bool:
-        if self._session is None:
-            logger.error("requests is required to send telemetry")
-            return False
-        payload: dict[str, Any] = {
-            "robotId": self._robot_id,
-            "status": status,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }
+        if status not in ("online", "offline", "error"):
+            raise ValueError("status must be online, offline, or error")
+
+        body: dict[str, Any] = {"status": status}
         if battery is not None:
-            payload["battery"] = battery
-        if location is not None:
-            payload["location"] = location
+            if type(battery) not in (int, float) or not 0 <= battery <= 100:
+                raise ValueError("battery must be a finite percentage between 0 and 100")
+            body["batteryLevel"] = round(battery)
         if metadata is not None:
-            payload["metadata"] = metadata
+            body["payload"] = json.dumps(metadata, allow_nan=False)
 
         try:
-            resp = self._session.post(self._endpoint, data=json.dumps(payload), timeout=10)
-            if resp.status_code < 300:
-                return True
-            logger.warning("VnRobo API %d", resp.status_code)
+            response = self._session.post(
+                self._endpoint, json=body, timeout=10, allow_redirects=False
+            )
+        except requests.RequestException:
+            logger.warning("Heartbeat request failed")
             return False
-        except (requests.RequestException, TypeError, ValueError, OverflowError) as exc:
-            logger.warning("VnRobo send failed: %s", type(exc).__name__)
+
+        if response.status_code != 200:
+            logger.warning("Heartbeat rejected (HTTP %d)", response.status_code)
             return False
+
+        try:
+            receipt = response.json()
+        except ValueError:
+            receipt = None
+        confirmed = isinstance(receipt, dict) and receipt.get("success") is True
+        if not confirmed:
+            logger.warning("Fleet Monitor did not confirm the heartbeat")
+        return confirmed
